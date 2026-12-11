@@ -660,7 +660,10 @@ OPTIONS = {
         'CFBundleShortVersionString': "$VERSION",
         'NSHumanReadableCopyright': "Copyright 2025 bytePatrol. All rights reserved.",
         'NSHighResolutionCapable': True,
-        'LSMinimumSystemVersion': '10.13',
+        # Highest LC_BUILD_VERSION minos in the bundle is 12.0 (vendor ffprobe;
+        # python-build-standalone itself targets 11.0). Declaring it here lets
+        # Finder show a clean "requires macOS 12" message on older systems.
+        'LSMinimumSystemVersion': '12.0',
     },
     'frameworks': [],  # Don't bundle Tcl/Tk - let system handle it
     'packages': [
