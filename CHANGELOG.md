@@ -2,7 +2,14 @@
 
 All notable changes to YouTube 4K Downloader will be documented in this file.
 
-## [19.0.1] - 2026-06-03
+## [19.0.1] - 2026-06-03 (signed & notarized re-release 2026-12-10)
+
+### 🔐 Signed & Notarized
+- The app and DMG are now signed with a Developer ID (Hardened Runtime, secure timestamps) and notarized by Apple with stapled tickets. Gatekeeper opens them without warnings or workarounds; the `xattr` / "Open Anyway" instructions have been removed from the README and the DMG.
+- New release tooling: `scripts/release-macos.sh` (build, inside-out signing, notarize + staple app and DMG), `scripts/sign-macos.sh` (no `codesign --deep`), and `scripts/verify-release.sh` (signature, notarization, Gatekeeper incl. quarantined copy, linkage and smoke tests). Release evidence goes to the git-ignored `release/` directory.
+- Release builds use a relocatable CPython 3.13 (python-build-standalone) with Tcl/Tk 9.0, lowering the effective minimum to macOS 12 (the previous v19.0.1 DMG required macOS 26). App version and bundle ID are unchanged.
+- Build fixes: detect current Homebrew Python layouts and Tcl/Tk 9.x, strip build-machine `LC_RPATH` entries, drop the `DYLD_*` launcher wrapper (ignored under Hardened Runtime; Tcl/Tk are found relative to the executable).
+
 
 ### ⚡ Performance & Compatibility
 - **Native Apple Silicon Support**: Detects CPU architecture during build and downloads native `arm64` FFmpeg/FFprobe binaries (or `amd64` for Intel Macs). This prevents Rosetta emulation requirement on Apple Silicon Macs.
