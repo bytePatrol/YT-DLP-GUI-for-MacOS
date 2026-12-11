@@ -17,6 +17,10 @@ Design Philosophy: A professional media acquisition tool that feels like
 software a video editor would respect. Dark surfaces that don't fight for
 attention, whisper-quiet borders, a single accent color that means "action".
 
+v19.0.2 Changes - SIGNED & NOTARIZED RELEASE (December 2026):
+- NEW: App and DMG signed with Developer ID (Hardened Runtime) and notarized by Apple - no Gatekeeper workarounds needed
+- NEW: Requires macOS 12 (Monterey) or later on Apple Silicon; Info.plist now declares LSMinimumSystemVersion 12.0
+- FIX: Bundled Python/Tcl/Tk no longer depend on build-machine (Homebrew) paths
 v19.0.1 Changes - PERFORMANCE & COMPATIBILITY (June 2026):
 - NEW: Dynamic CPU architecture detection (Apple Silicon arm64 vs Intel amd64) to fetch native FFmpeg/FFprobe binaries (resolves Rosetta emulation requirement on Apple Silicon)
 - FIX: Resolved merge conflicts in Python source file
@@ -493,7 +497,7 @@ except ImportError:
 # ============================================================================
 
 APP_NAME = "YouTube 4K Downloader"
-APP_VERSION = "19.0.1"  # Dynamic architecture detection for native FFmpeg/FFprobe support
+APP_VERSION = "19.0.2"  # Developer ID signed & notarized release
 
 # ============================================================================
 # RETRY CONFIGURATION

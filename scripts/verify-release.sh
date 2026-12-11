@@ -24,6 +24,11 @@ set -euo pipefail
 
 : "${APPLE_TEAM_ID:=M3NJQ46ZD5}"
 : "${EXPECTED_BUNDLE_ID:=com.bytepatrol.youtube4kdownloader}"
+# Optional exact-match gates (release-macos.sh sets both):
+#   EXPECTED_VERSION     CFBundleShortVersionString and CFBundleVersion
+#   EXPECTED_MIN_MACOS   LSMinimumSystemVersion
+: "${EXPECTED_VERSION:=}"
+: "${EXPECTED_MIN_MACOS:=}"
 : "${YTDLP_E2E_URL:=https://www.youtube.com/watch?v=jNQXAC9IVRw}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_ENTITLEMENTS_FILE="$SCRIPT_DIR/entitlements/app.entitlements"
@@ -94,6 +99,13 @@ verify_app() {
     section "App: $APP"
     info "CFBundleIdentifier=$BUNDLE_ID CFBundleShortVersionString=$VERSION CFBundleExecutable=$MAIN_EXE"
     [[ "$BUNDLE_ID" == "$EXPECTED_BUNDLE_ID" ]] || fail "unexpected bundle id $BUNDLE_ID"
+    pass "bundle id $BUNDLE_ID"
+    if [[ -n "$EXPECTED_VERSION" ]]; then
+        local BUILD_VER; BUILD_VER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")
+        [[ "$VERSION" == "$EXPECTED_VERSION" && "$BUILD_VER" == "$EXPECTED_VERSION" ]] \
+            || fail "Info.plist version is $VERSION (build $BUILD_VER), expected $EXPECTED_VERSION"
+        pass "Info.plist CFBundleShortVersionString=CFBundleVersion=$VERSION"
+    fi
 
     section "Top-level signature"
     codesign --verify --deep --strict --verbose=2 "$APP" 2>&1 | sed 's/^/    /'
@@ -198,12 +210,22 @@ verify_app() {
         [[ -z "$minos" ]] && minos=$(otool -l "$f" | awk '/LC_VERSION_MIN_MACOSX/{b=1} b && /version/{print $2; exit}')
         if [[ -n "$minos" ]] && [[ "$(printf '%s\n%s\n' "$minos" "$maxminos" | sort -V | tail -1)" == "$minos" ]]; then maxminos="$minos"; fi
     done < "$LIST"
-    info "LSMinimumSystemVersion=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$PLIST" 2>/dev/null || echo unset); highest Mach-O minos=$maxminos (effective minimum macOS)"
+    local LSMIN; LSMIN=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$PLIST" 2>/dev/null || true)
+    info "LSMinimumSystemVersion=${LSMIN:-unset}; highest Mach-O minos=$maxminos (effective minimum macOS)"
+    [[ -n "$LSMIN" ]] || fail "LSMinimumSystemVersion is not set"
+    # The declared minimum must cover every Mach-O's minos, otherwise older
+    # macOS versions would launch the app and crash instead of refusing it.
+    [[ "$(printf '%s\n%s\n' "$LSMIN" "$maxminos" | sort -V | tail -1)" == "$LSMIN" ]] \
+        || fail "LSMinimumSystemVersion $LSMIN is lower than the bundle's highest Mach-O minos $maxminos"
+    if [[ -n "$EXPECTED_MIN_MACOS" ]]; then
+        [[ "$LSMIN" == "$EXPECTED_MIN_MACOS" ]] || fail "LSMinimumSystemVersion is $LSMIN, expected $EXPECTED_MIN_MACOS"
+    fi
+    pass "LSMinimumSystemVersion=$LSMIN covers highest Mach-O minos $maxminos${EXPECTED_MIN_MACOS:+ (expected $EXPECTED_MIN_MACOS)}"
     pass "all Mach-O files contain $(uname -m)"
 
     if [[ $NOTARIZED -eq 1 ]]; then
         section "Notarization ticket / Gatekeeper"
-        xcrun stapler validate "$APP" 2>&1 | sed 's/^/    /'
+        xcrun stapler validate "$APP" 2>&1 | sed 's/^/    /' || fail "no valid notarization ticket stapled to the app"
         pass "stapler validate"
         local GK; GK=$(spctl --assess --type execute --verbose=4 "$APP" 2>&1) || { echo "$GK" >&2; fail "spctl execute assessment rejected"; }
         echo "$GK" | sed 's/^/    /'
@@ -343,6 +365,13 @@ verify_dmg() {
     DMG="$(cd "$(dirname "$DMG")" && pwd)/$(basename "$DMG")"
 
     section "DMG: $DMG"
+    if [[ -n "$EXPECTED_VERSION" ]]; then
+        local date_re='[0-9]{4}-[0-9]{2}-[0-9]{2}'
+        [[ -n "${DMG_DATE:-}" ]] && date_re="$DMG_DATE"
+        local want_re="_v${EXPECTED_VERSION//./\\.}_${date_re}\\.dmg\$"
+        [[ "$(basename "$DMG")" =~ $want_re ]] || fail "DMG name $(basename "$DMG") does not match *_v${EXPECTED_VERSION}_${DMG_DATE:-YYYY-MM-DD}.dmg"
+        pass "DMG file name $(basename "$DMG")"
+    fi
     info "size=$(stat -f %z "$DMG") sha256=$(shasum -a 256 "$DMG" | awk '{print $1}')"
     hdiutil verify "$DMG" 2>&1 | tail -2 | sed 's/^/    /'
     pass "hdiutil verify"
@@ -354,7 +383,7 @@ verify_dmg() {
     grep -q "^TeamIdentifier=$APPLE_TEAM_ID\$" <<<"$SI" || fail "DMG TeamIdentifier is not $APPLE_TEAM_ID"
     grep -q '^Timestamp=' <<<"$SI" || fail "DMG signature has no secure timestamp"
     pass "DMG signature: Developer ID ($APPLE_TEAM_ID), timestamped"
-    xcrun stapler validate "$DMG" 2>&1 | sed 's/^/    /'
+    xcrun stapler validate "$DMG" 2>&1 | sed 's/^/    /' || fail "no valid notarization ticket stapled to the DMG"
     pass "stapler validate (DMG)"
     assess_dmg "$DMG" "DMG"
 
@@ -391,7 +420,7 @@ verify_dmg() {
     local GK; GK=$(spctl --assess --type execute --verbose=4 "$IAPP" 2>&1) || { echo "$GK" >&2; fail "quarantined app rejected by Gatekeeper"; }
     echo "$GK" | sed 's/^/    /'
     grep -q 'source=Notarized Developer ID' <<<"$GK" || fail "quarantined app: Gatekeeper source is not 'Notarized Developer ID'"
-    xcrun stapler validate "$IAPP" 2>&1 | sed 's/^/    /'
+    xcrun stapler validate "$IAPP" 2>&1 | sed 's/^/    /' || fail "installed copy has no valid stapled ticket"
     codesign --verify --deep --strict "$IAPP" || fail "installed copy signature invalid"
     pass "quarantined, installed app: signature intact, ticket stapled, Gatekeeper accepted as Notarized Developer ID"
     if command -v syspolicy_check >/dev/null 2>&1; then

@@ -22,6 +22,8 @@
 #                            bottles target the build Mac's own macOS version,
 #                            which would raise the app's minimum macOS.
 #                            Install once with: uv python install 3.13
+#   DMG_DATE                 YYYY-MM-DD in the DMG name (default: today, local);
+#                            DMG is named <App_Name>_v<version>_<DMG_DATE>.dmg
 #   ALLOW_DIRTY=1            Permit building from a dirty tree (recorded as DIRTY).
 #
 # Running this script uploads the app and DMG to Apple's notary service. Only
@@ -34,6 +36,9 @@ set -euo pipefail
 : "${APPLE_TEAM_ID:=M3NJQ46ZD5}"
 : "${NOTARY_KEYCHAIN_PROFILE:=APPLE_NOTARY}"
 export APPLE_TEAM_ID
+# Shipped Info.plist gates enforced by verify-release.sh (version set below).
+: "${EXPECTED_MIN_MACOS:=12.0}"
+export EXPECTED_MIN_MACOS
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -53,7 +58,12 @@ done
 eval "$(bash -c 'source ./build_app.sh >/dev/null 2>&1; printf "MAIN_SCRIPT=%q\nAPP_NAME=%q\nBUNDLE_ID=%q\n" "$MAIN_SCRIPT" "$APP_NAME" "$BUNDLE_ID"')"
 VERSION=$(grep -E "^APP_VERSION\s*=" "$MAIN_SCRIPT" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
 [[ -n "$VERSION" ]] || { echo "error: could not read APP_VERSION from $MAIN_SCRIPT" >&2; exit 1; }
-DMG_NAME="${APP_NAME// /_}_v${VERSION}.dmg"
+export EXPECTED_VERSION="$VERSION"
+# Final DMG name, dated (DMG_DATE=YYYY-MM-DD pins the date; default: today, local time).
+DMG_NAME="$(bash -c 'source ./build_app.sh >/dev/null 2>&1; dmg_filename "$1"' _ "$VERSION")" \
+    || { echo "error: invalid DMG_DATE '${DMG_DATE:-}' (expected YYYY-MM-DD)" >&2; exit 1; }
+[[ "$DMG_NAME" == *.dmg ]] || { echo "error: could not compute DMG name" >&2; exit 1; }
+export DMG_DATE="${DMG_NAME%.dmg}"; DMG_DATE="${DMG_DATE##*_}"
 ENTITLEMENTS="$ROOT/scripts/entitlements/app.entitlements"   # optional; none needed today
 
 mkdir -p "$ROOT/release"
@@ -75,6 +85,7 @@ step "Preflight"
 {
     echo "release_started_utc=$STAMP"
     echo "project=$APP_NAME version=$VERSION bundle_id=$BUNDLE_ID main_script=$MAIN_SCRIPT"
+    echo "dmg_name=$DMG_NAME"
     echo "host=$(scutil --get ComputerName 2>/dev/null || hostname) arch=$(uname -m)"
     sw_vers
     echo "xcode_select=$(xcode-select -p)"

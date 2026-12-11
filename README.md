@@ -126,7 +126,7 @@ YouTube frequently changes their API, which requires yt-dlp updates. Update yt-d
 ### Option 1: Download the App (Recommended)
 
 1. Go to the [Releases](https://github.com/bytePatrol/YT-DLP-GUI-for-MacOS/releases) page
-2. Download `YouTube_4K_Downloader_vX.Y.Z.dmg`
+2. Download the DMG, e.g. `YouTube_4K_Downloader_v19.0.2_2026-12-10.dmg`
 3. Open the DMG and drag the app to your **Applications** folder
 4. Open the app from Applications
 
@@ -141,7 +141,7 @@ commands or security-setting changes are needed.
 git clone https://github.com/bytePatrol/YT-DLP-GUI-for-MacOS.git
 cd YT-DLP-GUI-for-MacOS
 pip install customtkinter pillow requests yt-dlp psutil
-python yt_dlp_gui_v19_0_0.py
+python yt_dlp_gui_v19_0_2.py
 ```
 
 ## Usage
@@ -235,7 +235,8 @@ identity and an `APPLE_NOTARY` notarytool keychain profile:
 ```bash
 uv python install 3.13          # relocatable CPython + Tcl/Tk (macOS 11 target)
 scripts/release-macos.sh        # build, sign inside-out, notarize + staple app and DMG
-scripts/verify-release.sh dmg release/v<version>/<timestamp>/<name>.dmg
+                                # (DMG_DATE=YYYY-MM-DD pins the date in the DMG name; default: today)
+scripts/verify-release.sh dmg release/v<version>/<timestamp>/YouTube_4K_Downloader_v<version>_<YYYY-MM-DD>.dmg
 ```
 
 `scripts/sign-macos.sh` signs every nested Mach-O from the inside out with
