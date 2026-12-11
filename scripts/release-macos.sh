@@ -48,7 +48,9 @@ for a in "$@"; do
     case "$a" in
         --skip-build) SKIP_BUILD=1 ;;
         --e2e) E2E_FLAG=(--e2e) ;;
-        -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+        # Print the whole leading comment block (after the shebang) so the
+        # help never falls out of sync with the header as it grows.
+        -h|--help) awk 'NR == 1 { next } /^#/ { print; next } { exit }' "$0"; exit 0 ;;
         *) echo "unknown option: $a" >&2; exit 2 ;;
     esac
 done
