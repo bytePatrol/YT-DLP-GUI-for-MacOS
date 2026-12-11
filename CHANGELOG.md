@@ -2,6 +2,16 @@
 
 All notable changes to YouTube 4K Downloader will be documented in this file.
 
+## [19.0.2] - 2026-12-10
+
+### 🔐 Signed & Notarized Release
+- **Signed & notarized:** the app and DMG are signed with a Developer ID (Hardened Runtime, secure timestamps), notarized by Apple, and stapled. Gatekeeper opens them normally, with no `xattr`, "Open Anyway" or right-click workarounds.
+- **Requires macOS 12 (Monterey) or later on Apple Silicon.** Release builds use a relocatable CPython 3.13 (python-build-standalone) with Tcl/Tk 9.0, so they no longer require the build Mac's own macOS version.
+- **LSMinimumSystemVersion fix:** `Info.plist` now declares `12.0` instead of `10.13`, so macOS 10.13–11 show a clear "requires macOS 12" message instead of failing at launch.
+- **Dated DMG name:** release DMGs are named `YouTube_4K_Downloader_v<version>_<YYYY-MM-DD>.dmg` and are signed, notarized and stapled under that final name.
+- **Release verification:** `scripts/verify-release.sh` now also gates on the shipped `Info.plist` version, on `LSMinimumSystemVersion` (it must cover every bundled binary's minimum macOS), and on the DMG file name.
+- App bundle ID is unchanged.
+
 ## [19.0.1] - 2026-06-03 (signed & notarized re-release 2026-12-10)
 
 ### 🔐 Signed & Notarized

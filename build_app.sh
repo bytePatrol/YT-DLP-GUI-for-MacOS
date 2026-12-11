@@ -1608,6 +1608,21 @@ install_app() {
 # CREATE DMG INSTALLER
 # ============================================================================
 
+# DMG file name: <App_Name>_v<version>_<YYYY-MM-DD>.dmg
+# The date is DMG_DATE if set (lets a release started after midnight keep its
+# intended release date), otherwise today's local date. The release script
+# uses the same function so the DMG is created, signed, notarized and stapled
+# under its final name.
+dmg_filename() {
+    local VERSION="$1"
+    local DATE="${DMG_DATE:-$(date +%Y-%m-%d)}"
+    if ! [[ "$DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || [ "$(date -j -f %Y-%m-%d "$DATE" +%Y-%m-%d 2>/dev/null)" != "$DATE" ]; then
+        print_error "DMG_DATE must be a valid YYYY-MM-DD date (got: $DATE)" >&2
+        return 1
+    fi
+    echo "${APP_NAME// /_}_v${VERSION}_${DATE}.dmg"
+}
+
 create_dmg() {
     local SOURCE_APP="$1"
     local VERSION="$2"
@@ -1619,7 +1634,8 @@ create_dmg() {
         return 1
     fi
     
-    local DMG_NAME="${APP_NAME// /_}_v${VERSION}.dmg"
+    local DMG_NAME
+    DMG_NAME="$(dmg_filename "$VERSION")" || return 1
     local VOLUME_NAME="$APP_NAME"
     local ICON_PATH="$PROJECT_DIR/assets/icon.icns"
     local BG_IMAGE="$PROJECT_DIR/assets/dmg_background.png"
