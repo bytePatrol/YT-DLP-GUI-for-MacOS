@@ -225,7 +225,7 @@ verify_app() {
 
     if [[ $NOTARIZED -eq 1 ]]; then
         section "Notarization ticket / Gatekeeper"
-        xcrun stapler validate "$APP" 2>&1 | sed 's/^/    /'
+        xcrun stapler validate "$APP" 2>&1 | sed 's/^/    /' || fail "no valid notarization ticket stapled to the app"
         pass "stapler validate"
         local GK; GK=$(spctl --assess --type execute --verbose=4 "$APP" 2>&1) || { echo "$GK" >&2; fail "spctl execute assessment rejected"; }
         echo "$GK" | sed 's/^/    /'
@@ -383,7 +383,7 @@ verify_dmg() {
     grep -q "^TeamIdentifier=$APPLE_TEAM_ID\$" <<<"$SI" || fail "DMG TeamIdentifier is not $APPLE_TEAM_ID"
     grep -q '^Timestamp=' <<<"$SI" || fail "DMG signature has no secure timestamp"
     pass "DMG signature: Developer ID ($APPLE_TEAM_ID), timestamped"
-    xcrun stapler validate "$DMG" 2>&1 | sed 's/^/    /'
+    xcrun stapler validate "$DMG" 2>&1 | sed 's/^/    /' || fail "no valid notarization ticket stapled to the DMG"
     pass "stapler validate (DMG)"
     assess_dmg "$DMG" "DMG"
 
@@ -420,7 +420,7 @@ verify_dmg() {
     local GK; GK=$(spctl --assess --type execute --verbose=4 "$IAPP" 2>&1) || { echo "$GK" >&2; fail "quarantined app rejected by Gatekeeper"; }
     echo "$GK" | sed 's/^/    /'
     grep -q 'source=Notarized Developer ID' <<<"$GK" || fail "quarantined app: Gatekeeper source is not 'Notarized Developer ID'"
-    xcrun stapler validate "$IAPP" 2>&1 | sed 's/^/    /'
+    xcrun stapler validate "$IAPP" 2>&1 | sed 's/^/    /' || fail "installed copy has no valid stapled ticket"
     codesign --verify --deep --strict "$IAPP" || fail "installed copy signature invalid"
     pass "quarantined, installed app: signature intact, ticket stapled, Gatekeeper accepted as Notarized Developer ID"
     if command -v syspolicy_check >/dev/null 2>&1; then
