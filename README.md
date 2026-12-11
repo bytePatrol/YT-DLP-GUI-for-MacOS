@@ -126,19 +126,14 @@ YouTube frequently changes their API, which requires yt-dlp updates. Update yt-d
 ### Option 1: Download the App (Recommended)
 
 1. Go to the [Releases](https://github.com/bytePatrol/YT-DLP-GUI-for-MacOS/releases) page
-2. Download `YouTube.4K.Downloader.app.zip`
-3. Unzip and drag to your **Applications** folder
+2. Download `YouTube_4K_Downloader_vX.Y.Z.dmg`
+3. Open the DMG and drag the app to your **Applications** folder
+4. Open the app from Applications
 
-### First Launch
-
-macOS blocks apps from unidentified developers:
-
-1. **Double-click** the app (it will be blocked)
-2. Open **System Settings** → **Privacy & Security**
-3. Click **"Open Anyway"** next to the blocked app message
-4. Future launches work normally
-
-**Alternative:** Run `xattr -cr /Applications/YouTube\ 4K\ Downloader.app` in Terminal
+The app and DMG are signed with a Developer ID and notarized by Apple, so
+Gatekeeper opens them normally. The first time, macOS shows its standard
+"downloaded from the Internet" confirmation; click **Open**. No Terminal
+commands or security-setting changes are needed.
 
 ### Option 2: Run from Source
 
@@ -192,9 +187,9 @@ Access settings via the **Settings** button in the header:
 
 ## System Requirements
 
-- macOS 10.13 (High Sierra) or later
-- Apple Silicon (M1/M2/M3/M4) or Intel Mac
-- ~200MB disk space
+- macOS 12 (Monterey) or later
+- Apple Silicon (M1/M2/M3/M4) Mac for the release DMG (Intel Macs can build from source)
+- ~300MB disk space
 
 ## Troubleshooting
 
@@ -216,12 +211,6 @@ Access settings via the **Settings** button in the header:
 
 Enable cookies from a browser where you're signed into YouTube. Use a burner account to protect your personal account.
 
-### "App is damaged" error
-
-```bash
-xattr -cr /Applications/YouTube\ 4K\ Downloader.app
-```
-
 ### Cookie errors
 
 - Close the browser completely (Cmd+Q) before downloading
@@ -235,6 +224,25 @@ git clone https://github.com/bytePatrol/YT-DLP-GUI-for-MacOS.git
 cd YT-DLP-GUI-for-MacOS
 ./build_app.sh
 ```
+
+`build_app.sh` produces an ad-hoc signed app for local testing only.
+
+### Signed & notarized release (maintainers)
+
+Distribution builds are produced on the maintainer's Mac with the Developer ID
+identity and an `APPLE_NOTARY` notarytool keychain profile:
+
+```bash
+uv python install 3.13          # relocatable CPython + Tcl/Tk (macOS 11 target)
+scripts/release-macos.sh        # build, sign inside-out, notarize + staple app and DMG
+scripts/verify-release.sh dmg release/v<version>/<timestamp>/<name>.dmg
+```
+
+`scripts/sign-macos.sh` signs every nested Mach-O from the inside out with
+Hardened Runtime and secure timestamps (no `--deep`, no entitlements needed);
+`scripts/verify-release.sh` checks signatures, notarization tickets, Gatekeeper
+(including a quarantined copy), linkage, and runs smoke tests. Evidence is
+written to the git-ignored `release/` directory.
 
 ## Tech Stack
 

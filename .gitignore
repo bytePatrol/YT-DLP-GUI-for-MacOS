@@ -60,3 +60,9 @@ setup.py
 # Cache
 .cache/
 *.cache
+
+# Release output and evidence (scripts/release-macos.sh); never committed
+release/
+dmg_staging/
+temp_rw.dmg
+/*.dmg

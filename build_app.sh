@@ -34,8 +34,8 @@
 # ============================================================================
 
 # Auto-detect project directory (where this script is located)
-PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
-VENV_DIR="$PROJECT_DIR/venv"
+PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+VENV_DIR="${VENV_DIR:-$PROJECT_DIR/venv}"   # overridable, e.g. for a separate release venv
 # Auto-detect latest yt_dlp_gui script or use default
 _detect_main_script() {
     # Find the highest version yt_dlp_gui_v*.py file
@@ -211,10 +211,10 @@ auto_install_python() {
     echo ""
     
     # Verify the installation
-    local new_python="/opt/homebrew/opt/python@3.13/bin/python3"
+    local new_python="/opt/homebrew/opt/python@3.13/bin/python3.13"
     if [ ! -x "$new_python" ]; then
         # Try Intel location
-        new_python="/usr/local/opt/python@3.13/bin/python3"
+        new_python="/usr/local/opt/python@3.13/bin/python3.13"
     fi
     
     if [ -x "$new_python" ] && test_python_tkinter "$new_python"; then
@@ -253,6 +253,19 @@ find_python() {
     # Sets DETECTED_PYTHON global variable
     
     DETECTED_PYTHON=""
+
+    # Explicit override (e.g. BUILD_PYTHON="$(uv python find 3.13)" for a
+    # relocatable python-build-standalone interpreter with a low macOS
+    # deployment target).
+    if [ -n "${BUILD_PYTHON:-}" ]; then
+        if [ -x "$BUILD_PYTHON" ] && test_python_tkinter "$BUILD_PYTHON"; then
+            DETECTED_PYTHON="$BUILD_PYTHON"
+            print_info "Using BUILD_PYTHON: $BUILD_PYTHON"
+            return 0
+        fi
+        print_error "BUILD_PYTHON=$BUILD_PYTHON is not an executable Python with working Tkinter"
+        return 1
+    fi
     
     # Preferred versions in order (3.13 is ideal, avoid 3.14)
     local PREFERRED_VERSIONS=("3.13" "3.12" "3.11" "3.10")
@@ -261,8 +274,8 @@ find_python() {
     local FALLBACK_VERSIONS=("3.14" "3.9")
     
     # Locations to check for each version
-    local HOMEBREW_APPLE="/opt/homebrew/opt/python@VERSION/bin/python3"
-    local HOMEBREW_INTEL="/usr/local/opt/python@VERSION/bin/python3"
+    local HOMEBREW_APPLE="/opt/homebrew/opt/python@VERSION/bin/pythonVERSION"
+    local HOMEBREW_INTEL="/usr/local/opt/python@VERSION/bin/pythonVERSION"
     local HOMEBREW_GENERIC_APPLE="/opt/homebrew/bin/python3"
     local HOMEBREW_GENERIC_INTEL="/usr/local/bin/python3"
     
@@ -272,7 +285,7 @@ find_python() {
     # First, try to find preferred versions in Homebrew
     for version in "${PREFERRED_VERSIONS[@]}"; do
         # Check Apple Silicon Homebrew
-        local apple_path="${HOMEBREW_APPLE/VERSION/$version}"
+        local apple_path="${HOMEBREW_APPLE//VERSION/$version}"
         if [ -x "$apple_path" ]; then
             if test_python_tkinter "$apple_path"; then
                 DETECTED_PYTHON="$apple_path"
@@ -284,7 +297,7 @@ find_python() {
         fi
         
         # Check Intel Homebrew
-        local intel_path="${HOMEBREW_INTEL/VERSION/$version}"
+        local intel_path="${HOMEBREW_INTEL//VERSION/$version}"
         if [ -x "$intel_path" ]; then
             if test_python_tkinter "$intel_path"; then
                 DETECTED_PYTHON="$intel_path"
@@ -299,8 +312,8 @@ find_python() {
     # If no preferred version found, check fallback versions
     if [ -z "$DETECTED_PYTHON" ]; then
         for version in "${FALLBACK_VERSIONS[@]}"; do
-            local apple_path="${HOMEBREW_APPLE/VERSION/$version}"
-            local intel_path="${HOMEBREW_INTEL/VERSION/$version}"
+            local apple_path="${HOMEBREW_APPLE//VERSION/$version}"
+            local intel_path="${HOMEBREW_INTEL//VERSION/$version}"
             
             if [ -x "$apple_path" ]; then
                 if test_python_tkinter "$apple_path"; then
@@ -365,8 +378,8 @@ find_python() {
             
             if brew install "python-tk@$version_to_fix" 2>&1; then
                 # Re-check if it works now
-                local apple_path="${HOMEBREW_APPLE/VERSION/$version_to_fix}"
-                local intel_path="${HOMEBREW_INTEL/VERSION/$version_to_fix}"
+                local apple_path="${HOMEBREW_APPLE//VERSION/$version_to_fix}"
+                local intel_path="${HOMEBREW_INTEL//VERSION/$version_to_fix}"
                 
                 if [ -x "$apple_path" ] && test_python_tkinter "$apple_path"; then
                     DETECTED_PYTHON="$apple_path"
@@ -836,21 +849,40 @@ bundle_dependencies() {
     TCL_VERSION=""
     TCL_LIB_DIR=""
     
-    # Check Homebrew locations (Apple Silicon and Intel)
-    if [ -d "/opt/homebrew/opt/tcl-tk/lib" ]; then
-        TCL_LIB_DIR="/opt/homebrew/opt/tcl-tk/lib"
-        # Detect version (tcl9.0, tcl8.6, etc.)
-        if [ -d "$TCL_LIB_DIR/tcl9.0" ]; then
-            TCL_VERSION="9.0"
-        elif [ -d "$TCL_LIB_DIR/tcl8.6" ]; then
-            TCL_VERSION="8.6"
+    # Use the Tcl/Tk that the build Python's _tkinter actually loads (its
+    # script library lives in <lib dir>/tclX.Y next to libtclX.Y.dylib).
+    if [ -x "$VENV_DIR/bin/python" ]; then
+        local _tcl_script_dir
+        _tcl_script_dir=$("$VENV_DIR/bin/python" -c 'import tkinter; print(tkinter.Tcl().eval("info library"))' 2>/dev/null || true)
+        if [ -n "$_tcl_script_dir" ] && ls "$(dirname "$_tcl_script_dir")"/libtcl*.dylib >/dev/null 2>&1; then
+            TCL_LIB_DIR="$(cd "$(dirname "$_tcl_script_dir")" && pwd -P)"
         fi
+    fi
+
+    # Otherwise check Homebrew locations (Apple Silicon and Intel)
+    if [ -n "$TCL_LIB_DIR" ]; then
+        :
+    elif [ -d "/opt/homebrew/opt/tcl-tk/lib" ]; then
+        TCL_LIB_DIR="/opt/homebrew/opt/tcl-tk/lib"
     elif [ -d "/usr/local/opt/tcl-tk/lib" ]; then
         TCL_LIB_DIR="/usr/local/opt/tcl-tk/lib"
-        if [ -d "$TCL_LIB_DIR/tcl9.0" ]; then
-            TCL_VERSION="9.0"
-        elif [ -d "$TCL_LIB_DIR/tcl8.6" ]; then
-            TCL_VERSION="8.6"
+    fi
+
+    if [ -n "$TCL_LIB_DIR" ]; then
+        # Prefer the exact Tcl version the build Python's _tkinter links
+        # against (e.g. 9.0, 9.1, 8.6), so the bundled script library matches.
+        if [ -x "$VENV_DIR/bin/python" ]; then
+            TCL_VERSION=$("$VENV_DIR/bin/python" -c 'import tkinter; print(tkinter.Tcl().eval("info tclversion"))' 2>/dev/null || true)
+        fi
+        if [ -z "$TCL_VERSION" ] || [ ! -d "$TCL_LIB_DIR/tcl$TCL_VERSION" ]; then
+            # Fall back to the newest tclX.Y directory that has a matching tkX.Y
+            TCL_VERSION=""
+            for candidate in $(ls -1d "$TCL_LIB_DIR"/tcl[89].[0-9]* 2>/dev/null | sed 's|.*/tcl||' | sort -t. -k1,1n -k2,2n -r); do
+                if [ -d "$TCL_LIB_DIR/tk$candidate" ]; then
+                    TCL_VERSION="$candidate"
+                    break
+                fi
+            done
         fi
     fi
     
@@ -912,7 +944,15 @@ bundle_dependencies() {
         )
         
         LIBTOMMATH_FOUND=false
-        for tommath_path in "${LIBTOMMATH_PATHS[@]}"; do
+        # Only needed when the bundled libtcl links libtommath (Homebrew's Tcl 9
+        # does; Tcl builds with the bundled bignum code, e.g. python-build-
+        # standalone, do not).
+        if ! otool -L "$FRAMEWORKS_DIR"/libtcl*.dylib 2>/dev/null | grep -q 'libtommath'; then
+            print_info "libtcl does not link libtommath - not bundling it"
+            LIBTOMMATH_PATHS=()
+            LIBTOMMATH_FOUND=true
+        fi
+        for tommath_path in "${LIBTOMMATH_PATHS[@]+"${LIBTOMMATH_PATHS[@]}"}"; do
             if [ -f "$tommath_path" ]; then
                 cp "$tommath_path" "$FRAMEWORKS_DIR/"
                 print_success "Copied libtommath.1.dylib"
@@ -1009,7 +1049,34 @@ bundle_dependencies() {
             # Add rpath to _tkinter.so so it can find Frameworks
             install_name_tool -add_rpath "@executable_path/../Frameworks" "$TKINTER_SO" 2>/dev/null || true
             install_name_tool -add_rpath "@loader_path/../../Frameworks" "$TKINTER_SO" 2>/dev/null || true
-            
+
+            # Some interpreters (e.g. python-build-standalone) build extensions
+            # without Mach-O header padding, so no rpath can be added above.
+            # Make sure every @rpath dependency of _tkinter resolves; if one
+            # doesn't, move that library from Frameworks to where _tkinter's
+            # existing rpath points (python-build-standalone's own layout).
+            local _so_dir _rp _exp _dep _found _target
+            _so_dir="$(dirname "$TKINTER_SO")"
+            for _dep in $(otool -L "$TKINTER_SO" | tail -n +2 | awk '{print $1}' | grep '^@rpath/' | sed 's|^@rpath/||'); do
+                _found=""; _target=""
+                for _rp in $(otool -l "$TKINTER_SO" | awk '/cmd LC_RPATH/{getline; getline; print $2}'); do
+                    _exp="${_rp/@loader_path/$_so_dir}"
+                    _exp="${_exp/@executable_path/$APP_PATH/Contents/MacOS}"
+                    [ -d "$_exp" ] && _exp="$(cd "$_exp" && pwd -P)"
+                    if [ -f "$_exp/$_dep" ]; then _found="$_exp"; break; fi
+                    if [ -z "$_target" ] && [ -d "$_exp" ] && [[ "$_exp/" == "$(cd "$APP_PATH" && pwd -P)/"* ]]; then _target="$_exp"; fi
+                done
+                if [ -z "$_found" ]; then
+                    if [ -n "$_target" ] && [ -f "$FRAMEWORKS_DIR/$_dep" ]; then
+                        mv "$FRAMEWORKS_DIR/$_dep" "$_target/"
+                        print_info "Moved $_dep to ${_target#$(cd "$APP_PATH" && pwd -P)/} (resolves via _tkinter's rpath)"
+                    else
+                        print_error "_tkinter dependency @rpath/$_dep cannot be resolved inside the bundle"
+                        return 1
+                    fi
+                fi
+            done
+
             print_success "_tkinter.so paths fixed"
         else
             print_warning "_tkinter.so not found - may need manual fixing"
@@ -1136,7 +1203,46 @@ bundle_dependencies() {
     
     echo ""
     print_success "All dependencies bundled successfully!"
+
+    remove_external_rpaths "$APP_PATH"
     return 0
+}
+
+# ============================================================================
+# REMOVE BUILD-MACHINE RPATHS
+# ============================================================================
+#
+# py2app copies Homebrew's Python/sqlite and wheel-built dylibs verbatim, so
+# many Mach-O files keep LC_RPATH entries such as /opt/homebrew/lib or a
+# wheel builder's CI directory. Nothing in the bundle needs them (all real
+# dependencies resolve via @executable_path/@loader_path/@rpath inside the
+# app), but on a user's Mac they would make @rpath lookups search that
+# machine's Homebrew first. Strip every absolute LC_RPATH before signing.
+# Vendor-signed helpers (ffmpeg, ffprobe, deno) are left untouched.
+
+remove_external_rpaths() {
+    local APP_PATH="$1"
+    local removed=0 f rp
+    print_info "Removing absolute (build-machine) LC_RPATH entries..."
+    while IFS= read -r -d '' f; do
+        case "$f" in
+            "$APP_PATH/Contents/Resources/ffmpeg"|"$APP_PATH/Contents/Resources/ffprobe"|"$APP_PATH/Contents/Resources/deno") continue ;;
+        esac
+        file -b "$f" | grep -q 'Mach-O' || continue
+        while IFS= read -r rp; do
+            [ -z "$rp" ] && continue
+            case "$rp" in @*) continue ;; esac
+            chmod u+w "$f"
+            # An rpath can be listed more than once; delete every occurrence.
+            while install_name_tool -delete_rpath "$rp" "$f" 2>/dev/null; do
+                removed=$((removed + 1))
+            done
+            if otool -l "$f" | awk '/cmd LC_RPATH/{getline; getline; print $2}' | grep -qxF "$rp"; then
+                print_warning "Could not remove rpath $rp from ${f#$APP_PATH/}"
+            fi
+        done < <(otool -l "$f" | awk '/cmd LC_RPATH/{getline; getline; print $2}' | sort -u)
+    done < <(find "$APP_PATH" -type f -print0)
+    print_success "Removed $removed absolute LC_RPATH entries"
 }
 
 # ============================================================================
@@ -1182,25 +1288,25 @@ verify_app() {
     # Check for Tcl/Tk libraries
     echo ""
     echo "Checking Tcl/Tk libraries..."
-    if [ -d "$APP_PATH/Contents/lib/tcl9.0" ] || [ -d "$APP_PATH/Contents/lib/tcl8.6" ]; then
+    if ls -d "$APP_PATH"/Contents/lib/tcl[89].* 1> /dev/null 2>&1; then
         print_success "Tcl library present"
     else
         print_warning "Tcl library not found in Contents/lib/"
     fi
     
-    if [ -d "$APP_PATH/Contents/lib/tk9.0" ] || [ -d "$APP_PATH/Contents/lib/tk8.6" ]; then
+    if ls -d "$APP_PATH"/Contents/lib/tk[89].* 1> /dev/null 2>&1; then
         print_success "Tk library present"
     else
         print_warning "Tk library not found in Contents/lib/"
     fi
     
-    if ls "$FRAMEWORKS_DIR"/libtcl*.dylib 1> /dev/null 2>&1; then
+    if [ -n "$(find "$APP_PATH/Contents" -name 'libtcl*.dylib' 2>/dev/null | head -1)" ]; then
         print_success "Tcl dylib present"
     else
         print_warning "Tcl dylib not found in Frameworks/"
     fi
     
-    if ls "$FRAMEWORKS_DIR"/libtk*.dylib 1> /dev/null 2>&1; then
+    if [ -n "$(find "$APP_PATH/Contents" \( -name 'libtk*.dylib' -o -name 'libtcl*tk*.dylib' \) 2>/dev/null | head -1)" ]; then
         print_success "Tk dylib present"
     else
         print_warning "Tk dylib not found in Frameworks/"
@@ -1254,129 +1360,79 @@ verify_app() {
 }
 
 # ============================================================================
-# CODE SIGN APP (Ad-hoc signing to prevent "damaged" errors)
+# CODE SIGN APP (development builds: ad-hoc, inside-out)
 # ============================================================================
+#
+# Distribution builds are signed, notarized and stapled by
+# scripts/release-macos.sh, which sets RELEASE_SIGNING=1 so this step is
+# skipped and the unsigned build output is signed exactly once with the
+# Developer ID identity. Both paths use scripts/sign-macos.sh, which signs
+# nested Mach-O code from the inside out (no `codesign --deep`).
 
 codesign_app() {
     local APP_PATH="$1"
-    
-    print_header "Code Signing App (Ad-hoc)"
-    
+
+    if [ "${RELEASE_SIGNING:-0}" = "1" ]; then
+        print_info "RELEASE_SIGNING=1: skipping ad-hoc signing (release script signs with Developer ID)"
+        return 0
+    fi
+
+    print_header "Code Signing App (Ad-hoc, development only)"
+
     if [ ! -d "$APP_PATH" ]; then
         print_error "App not found: $APP_PATH"
         return 1
     fi
-    
-    echo "Signing with ad-hoc signature..."
-    echo "(This prevents 'app is damaged' errors on other Macs)"
+
+    echo "Ad-hoc signing is for local testing only. For a distributable,"
+    echo "Gatekeeper-approved build run: scripts/release-macos.sh"
     echo ""
-    
-    # Remove any existing signatures and quarantine attributes
-    xattr -cr "$APP_PATH" 2>/dev/null || true
-    
-    # Sign all nested components first (frameworks, dylibs, etc.)
-    find "$APP_PATH" -type f \( -name "*.dylib" -o -name "*.so" -o -name "*.framework" \) -exec codesign --force --sign - {} \; 2>/dev/null || true
-    
-    # Sign the main executable
-    codesign --force --deep --sign - "$APP_PATH" 2>&1
-    
-    if [ $? -eq 0 ]; then
-        print_success "App signed successfully"
-        
-        # Verify signature
-        if codesign --verify --verbose "$APP_PATH" 2>&1 | grep -q "valid"; then
-            print_success "Signature verified"
-        fi
+
+    if "$PROJECT_DIR/scripts/sign-macos.sh" "$APP_PATH" - ; then
+        print_success "App signed (ad-hoc)"
     else
-        print_warning "Code signing had issues (app may still work)"
+        print_warning "Ad-hoc code signing had issues (app may still work locally)"
     fi
-    
-    # Remove quarantine attribute (in case it got re-added)
-    xattr -dr com.apple.quarantine "$APP_PATH" 2>/dev/null || true
-    
+
     return 0
 }
 
 # ============================================================================
 # SETUP TCL/TK ENVIRONMENT
 # ============================================================================
+#
+# Earlier versions replaced Contents/MacOS/python with a bash wrapper that
+# exported TCL_LIBRARY/TK_LIBRARY and DYLD_* variables. That is no longer
+# needed or desirable:
+#   * Tcl's tclInit searches <executable>/../../lib/tclX.Y, i.e. the bundled
+#     Contents/lib/tclX.Y, so the bundled script libraries are found without
+#     environment variables (Tk does the same for Contents/lib/tkX.Y).
+#   * All bundled dylibs are rewritten to @rpath/@executable_path references,
+#     and the Hardened Runtime required for notarization ignores DYLD_*
+#     variables anyway.
+#   * Shell scripts in Contents/MacOS can only carry extended-attribute
+#     signatures, which is fragile for notarized distribution.
+# This step now only confirms the bundled Tcl/Tk layout.
 
 setup_tcltk_environment() {
     local APP_PATH="$1"
-    local RESOURCES_DIR="$APP_PATH/Contents/Resources"
-    local MACOS_DIR="$APP_PATH/Contents/MacOS"
-    
-    print_header "Setting up Tcl/Tk Environment"
-    
-    # Detect which Tcl/Tk version was bundled
-    TCL_VERSION=""
-    if [ -d "$APP_PATH/Contents/lib/tcl9.0" ]; then
-        TCL_VERSION="9.0"
-    elif [ -d "$APP_PATH/Contents/lib/tcl8.6" ]; then
-        TCL_VERSION="8.6"
-    fi
-    
-    if [ -z "$TCL_VERSION" ]; then
-        print_warning "No bundled Tcl/Tk found - skipping environment setup"
+
+    print_header "Checking Tcl/Tk Layout"
+
+    local TCL_DIR
+    TCL_DIR=$(ls -1d "$APP_PATH"/Contents/lib/tcl[89].* 2>/dev/null | head -1)
+    if [ -z "$TCL_DIR" ]; then
+        print_warning "No bundled Tcl/Tk found in Contents/lib"
         return 0
     fi
-    
-    print_info "Found bundled Tcl/Tk $TCL_VERSION"
-    
-    # Find the main executable
-    MAIN_EXECUTABLE=$(find "$MACOS_DIR" -type f -perm +111 ! -name "*.dylib" | head -1)
-    
-    if [ -z "$MAIN_EXECUTABLE" ]; then
-        print_error "Could not find main executable in $MACOS_DIR"
-        return 1
+
+    local TCL_VERSION="${TCL_DIR##*/tcl}"
+    if [ -d "$APP_PATH/Contents/lib/tk$TCL_VERSION" ]; then
+        print_success "Bundled Tcl/Tk $TCL_VERSION at Contents/lib (found relative to the executable)"
+    else
+        print_warning "Contents/lib/tk$TCL_VERSION missing"
     fi
-    
-    EXECUTABLE_NAME=$(basename "$MAIN_EXECUTABLE")
-    print_info "Main executable: $EXECUTABLE_NAME"
-    
-    # Rename original executable
-    mv "$MAIN_EXECUTABLE" "${MAIN_EXECUTABLE}_real"
-    
-    # Create wrapper script that sets environment variables
-    cat > "$MAIN_EXECUTABLE" << 'WRAPPER_SCRIPT'
-#!/bin/bash
-# Wrapper script to set Tcl/Tk environment variables
-# Auto-generated by build_app.sh
 
-# Get the directory where this script is located
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-APP_DIR="$(dirname "$SCRIPT_DIR")"
-
-# Set Tcl/Tk library paths to the bundled versions
-WRAPPER_SCRIPT
-
-    # Add version-specific paths
-    cat >> "$MAIN_EXECUTABLE" << WRAPPER_VARS
-export TCL_LIBRARY="\$APP_DIR/lib/tcl$TCL_VERSION"
-export TK_LIBRARY="\$APP_DIR/lib/tk$TCL_VERSION"
-WRAPPER_VARS
-
-    # Add the rest of the wrapper
-    cat >> "$MAIN_EXECUTABLE" << 'WRAPPER_END'
-
-# Set library paths for bundled dylibs (libtommath, etc.)
-export DYLD_LIBRARY_PATH="$APP_DIR/Frameworks:$DYLD_LIBRARY_PATH"
-export DYLD_FRAMEWORK_PATH="$APP_DIR/Frameworks:$DYLD_FRAMEWORK_PATH"
-
-# Also set DYLD_FALLBACK_LIBRARY_PATH as a backup
-export DYLD_FALLBACK_LIBRARY_PATH="$APP_DIR/Frameworks:/usr/lib:/usr/local/lib"
-
-# Execute the real application
-exec "$SCRIPT_DIR/$(basename "$0")_real" "$@"
-WRAPPER_END
-
-    # Make wrapper executable
-    chmod +x "$MAIN_EXECUTABLE"
-    
-    print_success "Created launcher wrapper with Tcl/Tk environment"
-    print_info "TCL_LIBRARY will be set to: Contents/lib/tcl$TCL_VERSION"
-    print_info "TK_LIBRARY will be set to: Contents/lib/tk$TCL_VERSION"
-    
     return 0
 }
 
@@ -1426,6 +1482,19 @@ build_app() {
         print_success "psutil installed"
     fi
     
+    # python-build-standalone interpreters link zlib into the interpreter, so
+    # `zlib.__file__` does not exist. py2app 0.28 unconditionally copies
+    # zlib.__file__ next to the stdlib zip; skip that copy when zlib is
+    # built in (nothing needs copying). Applied to the build venv only.
+    if ! python -c 'import zlib; zlib.__file__' 2>/dev/null; then
+        local PY2APP_BUILD_APP
+        PY2APP_BUILD_APP=$(python -c 'import py2app.build_app as m; print(m.__file__)')
+        if grep -q '^ *self.copy_file(zlib.__file__, os.path.dirname(arcdir))' "$PY2APP_BUILD_APP"; then
+            sed -i '' 's|^\( *\)self.copy_file(zlib.__file__, os.path.dirname(arcdir))|\1if getattr(zlib, "__file__", None): self.copy_file(zlib.__file__, os.path.dirname(arcdir))|' "$PY2APP_BUILD_APP"
+            print_info "Patched py2app (venv) for built-in zlib"
+        fi
+    fi
+
     echo ""
     echo "Running py2app..."
     echo ""
@@ -1594,13 +1663,9 @@ create_dmg() {
     
     # Create README
     cat > "$PROJECT_DIR/dmg_staging/README.txt" << 'READMEEOF'
-Installation: Drag app to Applications folder.
+Installation: Drag the app to the Applications folder, then open it.
 
-First Launch (macOS Security):
-  System Settings â†’ Privacy & Security â†’ Open Anyway
-  
-Or run in Terminal:
-  xattr -cr /Applications/YouTube\ 4K\ Downloader.app
+This app is signed with a Developer ID and notarized by Apple.
 
 github.com/bytePatrol/YT-DLP-GUI-for-MacOS
 READMEEOF
@@ -2030,5 +2095,7 @@ main() {
     print_success "Done!"
 }
 
-# Run main
-main "$@"
+# Run main (skipped when this file is sourced, e.g. by scripts/release-macos.sh)
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+    main "$@"
+fi
