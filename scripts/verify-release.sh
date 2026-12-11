@@ -55,12 +55,27 @@ for a in "$@"; do
     esac
 done
 
-TMP_ROOT="$(mktemp -d -t ytgui-verify)"
-MOUNTS=()
+TMP_ROOT="$(cd "$(mktemp -d -t ytgui-verify)" && pwd -P)"
+mounts_under_tmp() { mount | awk -v r="$TMP_ROOT/" 'index($0, " on " r) { sub(/^.* on /, ""); sub(/ \(.*$/, ""); print }'; }
 cleanup() {
-    local m
-    for m in "${MOUNTS[@]+"${MOUNTS[@]}"}"; do hdiutil detach "$m" -quiet >/dev/null 2>&1 || hdiutil detach "$m" -force -quiet >/dev/null 2>&1 || true; done
-    rm -rf "$TMP_ROOT"
+    # Runs on every exit. Detach the read-only test mounts (found from the
+    # live mount table: attach_readonly runs in a subshell), never delete
+    # into a still-mounted image, and keep the script's real exit status.
+    local rc=$? m i
+    set +e
+    for i in 1 2 3; do
+        while IFS= read -r m; do
+            [ -n "$m" ] && { hdiutil detach "$m" -quiet >/dev/null 2>&1 || hdiutil detach "$m" -force -quiet >/dev/null 2>&1; }
+        done < <(mounts_under_tmp)
+        [ -z "$(mounts_under_tmp)" ] && break
+        sleep 2
+    done
+    if [ -z "$(mounts_under_tmp)" ]; then
+        rm -rf "$TMP_ROOT"
+    else
+        echo "warning: could not detach test mounts under $TMP_ROOT; leaving it in place" >&2
+    fi
+    exit "$rc"
 }
 trap cleanup EXIT
 
@@ -311,8 +326,7 @@ attach_readonly() {   # dmg -> echoes mount point
     local dmg="$1" mp
     mp="$(mktemp -d "$TMP_ROOT/mnt.XXXX")"
     hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mp" "$dmg" >/dev/null || fail "hdiutil attach failed: $dmg"
-    MOUNTS+=("$mp")
-    echo "$mp"
+    echo "$mp"   # detached by cleanup() via the mount table
 }
 
 assess_dmg() {
